@@ -1,0 +1,297 @@
+# 독감 항원 변화 분석 앱
+# 2026 솔버톤 - 김지후 원예성 윤진수 맹찬우
+
+import urllib.request
+from collections import Counter
+
+import pandas as pd
+import streamlit as st
+
+URL = "https://raw.githubusercontent.com/jihu091019/flu-antigen-app/main/h3n2_ha_2010_2024.fasta"
+
+# 연도 -> NCBI 번호
+BY_YEAR = {
+    2010: "AJK01108.1", 2011: "WDV23571.1", 2012: "XOT79872.1",
+    2013: "WCF71160.1", 2014: "WCF70965.1", 2015: "QLF80427.1",
+    2016: "WCF71352.1", 2017: "YDI83964.1", 2018: "YDI84984.1",
+    2019: "YFQ94595.1", 2020: "XZO10144.1", 2021: "XZO11125.1",
+    2022: "YHH43568.1", 2023: "XOA27459.1", 2024: "XOA27347.1",
+}
+
+# 아미노산 -> (극성, 전하), 한글 이름
+PROPS = {
+    "G": ("비극성", "중성", "글라이신"),  "A": ("비극성", "중성", "알라닌"),
+    "V": ("비극성", "중성", "발린"),      "L": ("비극성", "중성", "류신"),
+    "I": ("비극성", "중성", "아이소류신"), "M": ("비극성", "중성", "메싸이오닌"),
+    "F": ("비극성", "중성", "페닐알라닌"), "W": ("비극성", "중성", "트립토판"),
+    "P": ("비극성", "중성", "프롤린"),
+    "S": ("극성", "중성", "세린"),        "T": ("극성", "중성", "트레오닌"),
+    "C": ("극성", "중성", "시스테인"),    "Y": ("극성", "중성", "타이로신"),
+    "N": ("극성", "중성", "아스파라진"),  "Q": ("극성", "중성", "글루타민"),
+    "D": ("극성", "음전하", "아스파트산"), "E": ("극성", "음전하", "글루탐산"),
+    "K": ("극성", "양전하", "라이신"),    "R": ("극성", "양전하", "아르지닌"),
+    "H": ("극성", "양전하", "히스티딘"),
+}
+
+SIGNAL = 16  # 신호펩타이드 길이. 파일 위치 = H3 번호 + 16
+
+
+@st.cache_data
+def load_seqs():
+    """깃허브에서 FASTA를 받아 {번호: 서열} 로 만든다."""
+    urllib.request.urlretrieve(URL, "h3n2.fasta")
+    seqs, name = {}, None
+    for line in open("h3n2.fasta"):
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            name = line[1:].split()[0]
+            seqs[name] = ""
+        else:
+            seqs[name] += line
+    return seqs
+
+
+def changed_positions(seqs, y1, y2):
+    """두 연도 사이에 바뀐 H3 위치를 돌려준다. X는 건너뛴다."""
+    p, q = seqs[BY_YEAR[y1]], seqs[BY_YEAR[y2]]
+    out = []
+    for i in range(SIGNAL, len(p)):
+        a, b = p[i], q[i]
+        if a == "X" or b == "X" or a == b:
+            continue
+        out.append((i + 1 - SIGNAL, a, b))
+    return out
+
+
+def comparable_count(seqs):
+    """모든 해에서 빠짐없이 비교되는 자리 수."""
+    L = len(next(iter(seqs.values())))
+    n = 0
+    for i in range(SIGNAL, L):
+        if all(seqs[a][i] != "X" for a in BY_YEAR.values()):
+            n += 1
+    return n
+
+
+st.set_page_config(page_title="독감 항원 변화 분석 앱", page_icon="🧬")
+st.title("🧬 독감 항원 변화 분석 앱")
+st.caption("Influenza A H3N2 HA 단백질 · 2010~2024년 · NCBI Virus")
+
+seqs = load_seqs()
+YEARS = sorted(BY_YEAR)
+
+tab1, tab2, tab3 = st.tabs(
+    ["① 연도별 서열 비교", "② 화학적 성질 변화", "③ 변이 경향성 예측"]
+)
+
+
+# ──────────────────────────── 기능 ① ────────────────────────────
+with tab1:
+    st.subheader("두 연도의 아미노산 서열 비교")
+
+    c1, c2 = st.columns(2)
+    y1 = c1.selectbox("첫 번째 연도", YEARS, index=YEARS.index(2010))
+    y2 = c2.selectbox("두 번째 연도", YEARS, index=YEARS.index(2024))
+
+    if y1 == y2:
+        st.warning("서로 다른 두 연도를 골라주세요.")
+    else:
+        diff = changed_positions(seqs, y1, y2)
+        st.success(f"**{y1}년과 {y2}년 사이에 {len(diff)}곳**이 달라졌습니다.")
+
+        # 서열을 보여주고 달라진 자리를 분홍색으로 칠한다
+        with st.expander("서열에서 직접 보기 (달라진 자리는 분홍색)"):
+            changed = {p for p, _, _ in diff}
+            start = st.number_input(
+                "몇 번부터 볼까요 (H3 번호)", 1, 550, 120, step=20
+            )
+            width = 60
+            a = seqs[BY_YEAR[y1]]
+            b = seqs[BY_YEAR[y2]]
+
+            def paint(seq, lo, hi):
+                out = []
+                for pos in range(lo, hi + 1):
+                    ch = seq[pos + SIGNAL - 1]
+                    if pos in changed:
+                        out.append(
+                            f"<span style='background:#ffc9d6;font-weight:700'>{ch}</span>"
+                        )
+                    else:
+                        out.append(ch)
+                return "".join(out)
+
+            hi = min(start + width - 1, 550)
+            st.markdown(f"**{y1}년** (H3 {start}~{hi})", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-family:monospace;font-size:20px;letter-spacing:2px'>{paint(a, start, hi)}</div>",
+                unsafe_allow_html=True,
+            )
+            st.markdown(f"**{y2}년** (H3 {start}~{hi})", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-family:monospace;font-size:20px;letter-spacing:2px'>{paint(b, start, hi)}</div>",
+                unsafe_allow_html=True,
+            )
+
+        st.dataframe(
+            pd.DataFrame(
+                [{"H3 위치": p, f"{y1}년": x, f"{y2}년": y} for p, x, y in diff]
+            ),
+            hide_index=True,
+        )
+
+
+# ──────────────────────────── 기능 ② ────────────────────────────
+with tab2:
+    st.subheader("바뀐 자리의 화학적 성질 변화")
+    st.caption(
+        "아미노산 곁사슬의 극성과 전하가 바뀌면 항원·항체 사이의 분자 간 힘이 달라집니다."
+    )
+
+    c1, c2 = st.columns(2)
+    y3 = c1.selectbox("첫 번째 연도 ", YEARS, index=YEARS.index(2010), key="y3")
+    y4 = c2.selectbox("두 번째 연도 ", YEARS, index=YEARS.index(2024), key="y4")
+
+    if y3 == y4:
+        st.warning("서로 다른 두 연도를 골라주세요.")
+    else:
+        rows, n_prop, n_flip = [], 0, 0
+        for pos, x, y in changed_positions(seqs, y3, y4):
+            px, cx, nx = PROPS[x]
+            py, cy, ny = PROPS[y]
+            prop_changed = (px, cx) != (py, cy)
+            flipped = {cx, cy} == {"양전하", "음전하"}
+            n_prop += prop_changed
+            n_flip += flipped
+            rows.append(
+                {
+                    "H3 위치": pos,
+                    "이전": f"{x} ({nx}, {px}, {cx})",
+                    "이후": f"{y} ({ny}, {py}, {cy})",
+                    "성질 변화": "O" if prop_changed else "-",
+                    "전하 뒤집힘": "★" if flipped else "",
+                }
+            )
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("바뀐 자리", f"{len(rows)}곳")
+        m2.metric("성질까지 바뀐 곳", f"{n_prop}곳")
+        m3.metric("전하가 뒤집힌 곳", f"{n_flip}곳")
+
+        only_changed = st.checkbox("성질이 바뀐 자리만 보기", value=False)
+        table = [r for r in rows if r["성질 변화"] == "O"] if only_changed else rows
+        st.dataframe(pd.DataFrame(table), hide_index=True)
+
+        if n_flip:
+            st.info(
+                "★ 표시는 양전하 ↔ 음전하로 뒤집힌 자리입니다. "
+                "항체와의 정전기적 인력이 반발력으로 바뀌어 결합이 약해질 수 있습니다."
+            )
+
+
+# ──────────────────────────── 기능 ③ ────────────────────────────
+with tab3:
+    st.subheader("과거 자료로 다음 변이 위치 예측하기")
+    st.caption(
+        "학습 구간으로 예측하고, 남겨둔 채점 구간으로 맞혀봅니다. "
+        "답을 미리 보지 않기 위해 두 구간을 나눕니다."
+    )
+
+    c1, c2 = st.columns(2)
+    split = c1.selectbox(
+        "학습 구간 마지막 해", YEARS[2:-1], index=YEARS[2:-1].index(2021)
+    )
+    topk = c2.slider("예측할 자리 수", 1, 61, 5)
+
+    learn_years = [y for y in YEARS if y <= split]
+    test_years = [y for y in YEARS if y >= split]
+
+    # 학습: 한 해씩 비교해서 몇 번 바뀌었는지 센다
+    freq = Counter()
+    for a, b in zip(learn_years, learn_years[1:]):
+        for pos, _, _ in changed_positions(seqs, a, b):
+            freq[pos] += 1
+
+    # 채점: 남겨둔 구간에서 실제로 바뀐 자리
+    actual = set()
+    for a, b in zip(test_years, test_years[1:]):
+        for pos, _, _ in changed_positions(seqs, a, b):
+            actual.add(pos)
+
+    N = comparable_count(seqs)
+    predicted = [p for p, _ in freq.most_common(topk)]
+    hit = len([p for p in predicted if p in actual])
+    hit_all = len(set(freq) & actual)
+    expected = len(actual) * topk / N if N else 0
+    expected_all = len(actual) * len(freq) / N if N else 0
+
+    st.write(
+        f"학습 **{learn_years[0]}~{learn_years[-1]}년** "
+        f"({len(learn_years)-1}번 비교) → "
+        f"채점 **{test_years[0]}~{test_years[-1]}년** "
+        f"({len(test_years)-1}번 비교)"
+    )
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("학습 구간에서 바뀐 자리", f"{len(freq)}곳")
+    m2.metric("채점 구간에서 바뀐 자리", f"{len(actual)}곳")
+    m3.metric("비교 가능한 자리", f"{N}곳")
+
+    st.markdown(f"#### 예측한 {topk}곳")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "H3 위치": p,
+                    "학습 구간에서 바뀐 횟수": freq[p],
+                    "채점 결과": "O 맞음" if p in actual else "X 틀림",
+                }
+                for p in predicted
+            ]
+        ),
+        hide_index=True,
+    )
+
+    st.markdown("#### 채점")
+    r1, r2 = st.columns(2)
+    r1.metric(f"예측 {topk}곳 중 적중", f"{hit}곳", f"우연히 맞을 기대값 {expected:.2f}곳")
+    r2.metric(
+        f"학습 구간 {len(freq)}곳 전체로 넓히면",
+        f"{hit_all}곳",
+        f"우연히 맞을 기대값 {expected_all:.2f}곳",
+    )
+
+    st.markdown("##### 우연과 비교하면")
+    st.write(
+        f"비교 가능한 {N}곳 중 채점 구간에서 실제로 바뀐 자리가 {len(actual)}곳입니다. "
+        f"따라서 아무 자리나 하나 찍으면 맞을 확률이 **{len(actual)/N*100:.1f}%** 입니다."
+    )
+    if expected:
+        st.write(
+            f"- {topk}곳을 찍으면 우연히 **{expected:.2f}곳** 맞습니다. "
+            f"실제로는 **{hit}곳** 맞혔습니다."
+            + (f" (우연의 **{hit/expected:.1f}배**)" if hit else " 기대값 자체가 1곳보다 작아 이 결과로는 판단하기 어렵습니다.")
+        )
+    if expected_all:
+        st.write(
+            f"- {len(freq)}곳으로 넓히면 우연히 **{expected_all:.2f}곳** 맞습니다. "
+            f"실제로는 **{hit_all}곳** 맞혔습니다."
+            + (f" (우연의 **{hit_all/expected_all:.1f}배**)" if hit_all else "")
+        )
+
+    st.info(
+        "**일치 기준** — 예측한 위치에서 아미노산이 다른 것으로 바뀌면 일치로 봅니다. "
+        "어떤 아미노산으로 바뀌는지는 예측 대상이 아닙니다."
+    )
+
+    with st.expander("이 앱의 한계"):
+        st.markdown(
+            """
+- 한 해에 서열을 **하나만** 골라 대표성이 약합니다. 2012년 자료 하나만 빼도 빈도 상위 5곳 중 3곳이 바뀝니다.
+- **미국 분리주**만 사용했습니다.
+- 한 해만 바뀌었다 되돌아온 자리가 **25곳** 있는데, 실제 변이가 아니라 서열 선택에 따른 착시로 보입니다.
+- 2021년 H3 186번처럼 **X(판독 불가)** 가 있는 자리는 비교에서 제외했습니다.
+"""
+        )
