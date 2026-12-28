@@ -212,6 +212,45 @@ with tab2:
         "아미노산 곁사슬의 극성과 전하가 바뀌면 항원·항체 사이의 분자 간 힘이 달라집니다."
     )
 
+    with st.expander("성질 범례 — 아미노산 20종이 어떻게 나뉘나"):
+        st.markdown(
+            """
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+  <span style="background:#d9c7f0;color:#3a2a55;padding:5px 12px;border-radius:14px;font-size:14px">
+    <b>극성</b> 물과 잘 상호작용</span>
+  <span style="background:#c5dcf5;color:#1c3a57;padding:5px 12px;border-radius:14px;font-size:14px">
+    <b>비극성</b> 물과 잘 상호작용 안 함</span>
+  <span style="background:#c8e6c9;color:#1b5e20;padding:5px 12px;border-radius:14px;font-size:14px">
+    <b>양전하</b> (+)</span>
+  <span style="background:#ffe0b2;color:#7a4f01;padding:5px 12px;border-radius:14px;font-size:14px">
+    <b>음전하</b> (−)</span>
+</div>
+""",
+            unsafe_allow_html=True,
+        )
+        groups = {}
+        for aa, (pol, chg, kor) in PROPS.items():
+            groups.setdefault((pol, chg), []).append(f"{aa} {kor}")
+        order = [("비극성","중성"),("극성","중성"),("극성","양전하"),("극성","음전하")]
+        bg = {("비극성","중성"):"#c5dcf5", ("극성","중성"):"#d9c7f0",
+              ("극성","양전하"):"#c8e6c9", ("극성","음전하"):"#ffe0b2"}
+        fg = {("비극성","중성"):"#1c3a57", ("극성","중성"):"#3a2a55",
+              ("극성","양전하"):"#1b5e20", ("극성","음전하"):"#7a4f01"}
+        for key in order:
+            chips = "".join(
+                f"<span style='background:{bg[key]};color:{fg[key]};padding:3px 9px;"
+                f"border-radius:10px;margin:2px;display:inline-block;font-size:13px'>{c}</span>"
+                for c in groups[key]
+            )
+            st.markdown(
+                f"**{key[0]} · {key[1]}** ({len(groups[key])}종)<br>{chips}",
+                unsafe_allow_html=True,
+            )
+        st.caption(
+            "곁사슬에 -OH, -NH₂, -COOH처럼 산소나 질소가 있으면 "
+            "전기음성도 차이로 결합이 극성을 띠고, 탄화수소만 있으면 비극성이 된다."
+        )
+
     c1, c2 = st.columns(2)
     y3 = c1.selectbox("첫 번째 연도 ", YEARS, index=YEARS.index(2010), key="y3")
     y4 = c2.selectbox("두 번째 연도 ", YEARS, index=YEARS.index(2024), key="y4")
@@ -346,6 +385,50 @@ with tab3:
     st.info(
         "**일치 기준** — 예측한 위치에서 아미노산이 다른 것으로 바뀌면 일치로 봅니다. "
         "어떤 아미노산으로 바뀌는지는 예측 대상이 아닙니다."
+    )
+
+    st.markdown("---")
+    st.markdown("#### 자료 하나만 빼면 어떻게 될까")
+    st.write(
+        "연도당 서열을 **하나씩만** 골랐기 때문에, 그해에 하필 유별난 서열을 고르면 "
+        "결과 전체가 흔들린다. 2012년 자료 하나만 빼고 다시 계산해 보면 이렇다."
+    )
+
+    years_no12 = [y for y in learn_years if y != 2012]
+    freq_no12 = Counter()
+    for a, b in zip(years_no12, years_no12[1:]):
+        for pos, _, _ in changed_positions(seqs, a, b):
+            freq_no12[pos] += 1
+
+    with_12 = [p for p, _ in freq.most_common(5)]
+    without_12 = [p for p, _ in freq_no12.most_common(5)]
+    moved = [p for p in with_12 if p not in without_12]
+
+    cc1, cc2 = st.columns(2)
+    cc1.markdown("**2012년 포함** (지금 쓰는 자료)")
+    cc1.dataframe(
+        pd.DataFrame([{"순위": i+1, "H3 위치": p, "바뀐 횟수": freq[p]}
+                      for i, p in enumerate(with_12)]),
+        hide_index=True,
+    )
+    cc2.markdown("**2012년 제외**")
+    cc2.dataframe(
+        pd.DataFrame([{"순위": i+1, "H3 위치": p, "바뀐 횟수": freq_no12[p]}
+                      for i, p in enumerate(without_12)]),
+        hide_index=True,
+    )
+
+    st.warning(
+        f"**상위 5곳 중 {len(moved)}곳이 바뀐다.** "
+        f"({', '.join(str(p) + '번' for p in moved)} → "
+        f"{', '.join(str(p) + '번' for p in without_12 if p not in with_12)})  \n"
+        "2012년 서열은 앞뒤 연도와 달랐다가 다음 해에 되돌아오는 자리가 많다. "
+        "그래서 그 자리들의 '바뀐 횟수'가 두 번씩 부풀려진다."
+    )
+    st.caption(
+        "결과가 마음에 들지 않는다고 자료를 빼는 것은 검증 원칙에 어긋나므로 "
+        "2012년을 포함한 값을 사용한다. 이 비교는 연도당 서열 하나가 "
+        "얼마나 불안정한지 보여주는 근거로 쓴다."
     )
 
     with st.expander("이 앱의 한계"):
