@@ -98,8 +98,9 @@ st.caption("Influenza A H3N2 HA 단백질 · 2010~2024년 · NCBI Virus")
 seqs = load_seqs()
 YEARS = sorted(BY_YEAR)
 
-tab0, tab1, tab2, tab3 = st.tabs(
-    ["문제", "① 연도별 서열 비교", "② 화학적 성질 변화", "③ 변이 경향성 예측"]
+tab0, tab1, tab2, tab3, tab4 = st.tabs(
+    ["문제", "① 연도별 서열 비교", "② 화학적 성질 변화",
+     "③ 변이 경향성 예측", "④ 무엇으로 바뀔까"]
 )
 
 
@@ -439,4 +440,105 @@ with tab3:
 - 한 해만 바뀌었다 되돌아온 자리가 **25곳** 있는데, 실제 변이가 아니라 서열 선택에 따른 착시로 보입니다.
 - 2021년 H3 186번처럼 **X(판독 불가)** 가 있는 자리는 비교에서 제외했습니다.
 """
+        )
+
+
+# ──────────────────────────── 기능 ④ ────────────────────────────
+with tab4:
+    st.subheader("바뀐다면, 무엇으로 바뀔까")
+    st.write(
+        "③에서 본 것은 **어느 자리가** 바뀔지였다. 이번에는 다른 질문이다. "
+        "그 자리가 바뀐다면 **어떤 아미노산으로** 바뀔까?"
+    )
+
+    YEARS_ALL = sorted(BY_YEAR)
+    L_YEARS = [y for y in YEARS_ALL if y <= 2021]
+    T_YEARS = [y for y in YEARS_ALL if y >= 2021]
+
+    def seen_at(pos):
+        """학습 구간(2010~2021)에서 그 자리에 나온 아미노산"""
+        i = pos + SIGNAL - 1
+        return {seqs[BY_YEAR[y]][i] for y in L_YEARS} - {"X"}
+
+    # 채점: 2021~2024에 일어난 모든 변화
+    events = []
+    for a, b in zip(T_YEARS, T_YEARS[1:]):
+        for pos, x, y in changed_positions(seqs, a, b):
+            events.append((a, b, pos, x, y))
+
+    rows, hit = [], 0
+    for a, b, pos, x, y in events:
+        pool = seen_at(pos)
+        ok = y in pool
+        hit += ok
+        rows.append({
+            "연도": f"{a}→{b}",
+            "H3 위치": pos,
+            "변화": f"{x} → {y}",
+            "학습 구간에 나온 것": " ".join(sorted(pool)),
+            "결과": "O 맞음" if ok else "X 처음 보는 것",
+        })
+
+    rate = hit / len(events) * 100 if events else 0
+    avg_pool = sum(len(seen_at(p)) for _, _, p, _, _ in events) / len(events)
+    chance = (avg_pool - 1) / 19 * 100
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("채점 구간의 변화", f"{len(events)}건")
+    m2.metric("과거에 본 것으로 바뀜", f"{hit}건", f"{rate:.0f}%")
+    m3.metric("우연히 맞을 확률", f"약 {chance:.0f}%")
+
+    st.success(
+        f"**{len(events)}건 중 {hit}건({rate:.0f}%)**이 그 자리에서 **이미 나온 적 있는** "
+        f"아미노산으로 바뀌었다. 자리마다 과거에 나온 종류가 평균 {avg_pool:.1f}종뿐이므로, "
+        f"20종 중 아무거나 찍었다면 약 {chance:.0f}%였을 것이다."
+    )
+    st.info(
+        "**어디가 바뀔지는 어려웠지만, 바뀐다면 무엇으로 바뀔지는 잘 맞았다.** "
+        "한 자리가 받아들일 수 있는 곁사슬의 크기와 성질이 정해져 있어서, "
+        "정해진 몇 종류 사이에서만 오가기 때문으로 보인다."
+    )
+
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+    st.markdown("---")
+    st.markdown("#### 자리 하나를 골라서 보기")
+
+    changed_pos = sorted({p for _, _, p, _, _ in events})
+    pick = st.selectbox(
+        "H3 위치", changed_pos,
+        index=changed_pos.index(276) if 276 in changed_pos else 0,
+    )
+
+    i = pick + SIGNAL - 1
+    hist = [(y, seqs[BY_YEAR[y]][i]) for y in YEARS_ALL]
+    chips = []
+    for y, aa in hist:
+        edge = "2px solid #e05263" if y >= 2022 else "1px solid #44474a"
+        if aa == "X":
+            body = "<span style='opacity:.5'>X</span>"
+        else:
+            pol, chg, kor = PROPS[aa]
+            body = f"<b>{aa}</b>"
+        chips.append(
+            f"<div style='display:inline-block;text-align:center;margin:3px;"
+            f"padding:6px 10px;border:{edge};border-radius:8px;min-width:46px'>"
+            f"<div style='font-size:11px;opacity:.65'>{y}</div>"
+            f"<div style='font-size:19px'>{body}</div></div>"
+        )
+    st.markdown("".join(chips), unsafe_allow_html=True)
+    st.caption("빨간 테두리가 채점 구간(2022~2024)")
+
+    pool = seen_at(pick)
+    st.markdown(f"**H3 {pick}번에 학습 구간에서 나온 아미노산 {len(pool)}종**")
+    for aa in sorted(pool):
+        pol, chg, kor = PROPS[aa]
+        st.write(f"- **{aa}** {kor} — {pol}, {chg}")
+
+    after = [y for _, _, p, _, y in events if p == pick]
+    if after:
+        st.write(
+            f"채점 구간에서는 **{', '.join(after)}** 로 바뀌었다. "
+            + ("모두 과거에 나온 것이다." if all(a in pool for a in after)
+               else "이 중 일부는 학습 구간에 없던 것이다.")
         )
