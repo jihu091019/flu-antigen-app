@@ -35,6 +35,22 @@ PROPS = {
 
 SIGNAL = 16  # 신호펩타이드 길이. 파일 위치 = H3 번호 + 16
 
+# 교내 설문 (2026.12, 또래 학생 19명 / 고2 15명·고1 3명·고3 1명)
+SURVEY = [
+    {
+        "q": "독감 등 예방주사를 맞고도 그 질병에 걸려본 경험이 있나요?",
+        "a": ("있다", 12, 63.2), "b": ("없다", 7, 36.8), "key": False,
+    },
+    {
+        "q": "독감, 고위험군 대상 코로나19 등의 질병은 왜 매년 예방주사를 맞아야 하는지 알고 있나요?",
+        "a": ("모른다", 13, 68.4), "b": ("안다", 6, 31.6), "key": True,
+    },
+    {
+        "q": "매년 맞아야 하는 예방 접종 때문에 불편함, 귀찮음 등을 느껴보신 적 있나요?",
+        "a": ("있다", 15, 78.9), "b": ("없다", 4, 21.1), "key": False,
+    },
+]
+
 
 @st.cache_data
 def load_seqs():
@@ -82,9 +98,55 @@ st.caption("Influenza A H3N2 HA 단백질 · 2010~2024년 · NCBI Virus")
 seqs = load_seqs()
 YEARS = sorted(BY_YEAR)
 
-tab1, tab2, tab3 = st.tabs(
-    ["① 연도별 서열 비교", "② 화학적 성질 변화", "③ 변이 경향성 예측"]
+tab0, tab1, tab2, tab3 = st.tabs(
+    ["문제", "① 연도별 서열 비교", "② 화학적 성질 변화", "③ 변이 경향성 예측"]
 )
+
+
+# ──────────────────────────── 문제 ────────────────────────────
+with tab0:
+    st.subheader("왜 이 앱을 만들었나")
+    st.write(
+        "생명과학에서 항원과 항체, 백신의 원리는 배우지만 "
+        "**독감 백신을 왜 해마다 다시 맞아야 하는지**는 교과서에 나오지 않는다. "
+        "그래서 또래 학생 19명에게 물어봤다."
+    )
+    st.caption("2026년 12월 · 고등학교 2학년 15명, 1학년 3명, 3학년 1명")
+
+    for item in SURVEY:
+        la, na, pa = item["a"]
+        lb, nb, pb = item["b"]
+        color = "#e05263" if item["key"] else "#9aa0a6"
+        st.markdown(f"**{item['q']}**")
+        st.markdown(
+            f"""
+<div style="display:flex;height:34px;border-radius:6px;overflow:hidden;margin:4px 0 2px 0">
+  <div style="width:{pa}%;background:{color};color:#fff;display:flex;align-items:center;
+              justify-content:center;font-weight:700;font-size:14px">{la} {na}명 ({pa}%)</div>
+  <div style="width:{pb}%;background:#e8eaed;color:#5f6368;display:flex;align-items:center;
+              justify-content:center;font-size:14px">{lb} {nb}명 ({pb}%)</div>
+</div>
+""",
+            unsafe_allow_html=True,
+        )
+        st.write("")
+
+    st.error(
+        "**19명 중 13명(68.4%)이 매년 맞아야 하는 이유를 설명하지 못했다.**  \n"
+        "고위험군이 코로나19 백신을 주기적으로 맞아야 하는 것도 같은 이유다."
+    )
+
+    st.markdown("#### 그래서 이 앱은")
+    st.write(
+        "항원이 **조금씩 바뀌어서** 작년 항체가 잘 알아보지 못한다는 것이 그 이유다. "
+        "그런데 그 '조금씩 바뀐다'를 실제 자료로 본 사람은 거의 없다. "
+        "바이러스 서열은 공개돼 있지만 학생이 직접 열어볼 방법이 없기 때문이다."
+    )
+    c1, c2, c3 = st.columns(3)
+    c1.info("**①** 두 연도의 서열을 비교해\n\n**바뀐 자리**를 찾는다")
+    c2.info("**②** 바뀐 자리의\n\n**화학적 성질 변화**를 본다")
+    c3.info("**③** 과거 자료로\n\n**다음 변이를 예측**하고 채점한다")
+    st.caption("자료: NCBI Virus · Influenza A H3N2 HA 단백질 · 2010~2024년")
 
 
 # ──────────────────────────── 기능 ① ────────────────────────────
